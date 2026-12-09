@@ -1,0 +1,4 @@
+{"case_id":"ROUTE-01","action":"auto_apply","team_id":"payment","operator_id":"alice","basis_ids":["duty-payment-v1"]}
+{"case_id":"ROUTE-02","action":"suggest_handoff","team_id":"payment","operator_id":"alice","basis_ids":["duty-payment-v1"]}
+{"case_id":"RCA-01","outcome":"supported_hypotheses","hypotheses":[{"statement":"Pool pressure may cause connection timeouts; underlying DB cause unknown","evidence_ids":["line-1","line-2"]}],"handling":"Inspect DB connections before changes"}
+{"case_id":"RCA-02","outcome":"insufficient_evidence","hypotheses":[],"gaps":["Logs and traces unavailable"],"handling":"Collect service logs"}

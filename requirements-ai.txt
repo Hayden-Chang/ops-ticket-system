@@ -1,0 +1,3 @@
+-r requirements.txt
+# Includes the matching official runtime; no global dsh installation is required.
+deepseek-harness-sdk==0.2.3a3

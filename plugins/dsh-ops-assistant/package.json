@@ -1,0 +1,8 @@
+{
+  "name": "@assignment/dsh-ops-assistant",
+  "version": "1.0.0",
+  "type": "module",
+  "exports": "./index.mjs",
+  "engines": {"node": ">=22"},
+  "scripts": {"check": "node --check index.mjs"}
+}

@@ -1,0 +1,106 @@
+name: assignment-ops
+
+x-ops-env: &ops-env
+  OPS_DATABASE_URL: postgresql://ops:${OPS_DB_PASSWORD:?Set OPS_DB_PASSWORD}@ops-postgres:5432/ops
+  OPS_DB_SCHEMA: ops
+
+x-worker: &worker
+  build: {context: ., target: backend}
+  environment: *ops-env
+  depends_on:
+    ops-migrate: {condition: service_completed_successfully}
+  restart: unless-stopped
+  mem_limit: 256m
+  cpus: 0.5
+
+services:
+  ops-web:
+    build: {context: ., target: gateway}
+    environment:
+      OPS_API_TARGET: http://ops-api:8110
+      OPS_WEB_TOKEN: ${OPS_WEB_TOKEN:?Set OPS_WEB_TOKEN}
+    ports: ['127.0.0.1:${OPS_WEB_PORT:-8112}:8100']
+    depends_on: [ops-api]
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: 0.5
+
+  ops-postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ops
+      POSTGRES_PASSWORD: ${OPS_DB_PASSWORD:?Set OPS_DB_PASSWORD}
+      POSTGRES_DB: ops
+    volumes: [ops-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U ops -d ops]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  ops-migrate:
+    build: {context: ., target: backend}
+    command: [python, -m, services.ops_worker, migrate]
+    environment: *ops-env
+    depends_on:
+      ops-postgres: {condition: service_healthy}
+
+  ops-api:
+    <<: *worker
+    command: [python, -m, uvicorn, services.ops_api:app, --host, 0.0.0.0, --port, '8110']
+    environment:
+      <<: *ops-env
+      OPS_API_TOKENS: ${OPS_API_TOKENS:?Set OPS_API_TOKENS}
+      OPS_WORKER_TOKEN: ${OPS_WORKER_TOKEN:?Set OPS_WORKER_TOKEN}
+      OPS_API_MODE: public
+    ports: ['127.0.0.1:${OPS_HTTP_PORT:-8110}:8110']
+    mem_limit: 512m
+    cpus: 1
+
+  ops-agent-api:
+    <<: *worker
+    command: [python, -m, uvicorn, services.ops_api:app, --host, 0.0.0.0, --port, '8111']
+    environment:
+      <<: *ops-env
+      OPS_API_TOKENS: ${OPS_API_TOKENS:?Set OPS_API_TOKENS}
+      OPS_WORKER_TOKEN: ${OPS_WORKER_TOKEN:?Set OPS_WORKER_TOKEN}
+      OPS_API_MODE: worker
+      OPS_DB_CONNECTIONS: '3'
+
+  ops-escalate-p0:
+    <<: *worker
+    command: [python, -m, services.ops_worker, escalate, --lane, p0]
+  ops-escalate-standard:
+    <<: *worker
+    command: [python, -m, services.ops_worker, escalate, --lane, standard]
+  ops-notify-p0:
+    <<: *worker
+    command: [python, -m, services.ops_worker, notify, --lane, p0]
+    environment: &notify-env
+      <<: *ops-env
+      OPS_NOTIFICATION_URL: ${OPS_NOTIFICATION_URL:?Set OPS_NOTIFICATION_URL}
+      OPS_NOTIFICATION_TOKEN: ${OPS_NOTIFICATION_TOKEN:-}
+  ops-notify-standard:
+    <<: *worker
+    command: [python, -m, services.ops_worker, notify, --lane, standard]
+    environment: *notify-env
+
+  ops-ai:
+    build: {context: ., target: ops-ai}
+    profiles: [ai]
+    environment:
+      OPS_API_URL: http://ops-agent-api:8111
+      OPS_WORKER_TOKEN: ${OPS_WORKER_TOKEN:?Set OPS_WORKER_TOKEN}
+      OPS_HARNESS_ROOT: /state/harness
+      OPS_AI_MODEL: ${OPS_AI_MODEL:-deepseek-flash}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com/anthropic}
+    volumes: [ops-harness:/state/harness]
+    depends_on: [ops-agent-api]
+    restart: unless-stopped
+    mem_limit: 1g
+    cpus: 1
+
+volumes:
+  ops-data:
+  ops-harness:

@@ -1,0 +1,95 @@
+// Use a fresh Playwright session: ?check=direct, then ?check=report after its real model task finishes.
+async (page) => {
+  const base = new URL(page.url()).origin;
+  const phase = new URL(page.url()).searchParams.get('check') || 'direct';
+  const assert = (condition, message) => { if (!condition) throw new Error(message); };
+  const requests = [];
+  const watch = request => { if (new URL(request.url()).pathname.startsWith('/api/ops/')) requests.push({ method: request.method(), path: new URL(request.url()).pathname, authorization: request.headers().authorization }); };
+  const get = async path => { const response = await page.request.get(base + '/api/ops' + path); assert(response.ok(), path + ' returned ' + response.status()); return response.json(); };
+  page.on('request', watch);
+  const checks = [];
+  try {
+    await page.setViewportSize({ width: 1440, height: 1050 });
+    await page.goto(base + '/?check=' + phase + '#/ops');
+    await page.getByRole('combobox', { name: '优先级', exact: true }).waitFor();
+    assert(await page.locator('input[type=password]').count() === 0, 'No credential input');
+    assert(await page.getByRole('button', { name: '退出连接', exact: true }).count() === 0, 'No sign-out barrier');
+    const nav = page.getByRole('navigation', { name: '工单功能', exact: true });
+    const identity = await get('/me');
+    assert(identity.tenant === 'ui-demo' && identity.roles.includes('admin'), 'Server supplies the configured lab identity');
+    if (phase === 'direct') {
+      await page.screenshot({ path: 'output/playwright/ops-direct/01-direct-list.png' });
+      await page.evaluate(() => sessionStorage.setItem('assignment.ops.session-token', 'obsolete-not-a-valid-credential'));
+      await page.reload();
+      await page.getByRole('combobox', { name: '优先级', exact: true }).waitFor();
+      assert(await page.evaluate(() => sessionStorage.getItem('assignment.ops.session-token')) === null, 'Legacy browser credential removed');
+      await nav.getByRole('link', { name: '工单注入', exact: true }).click();
+      await page.getByRole('button', { name: '注入 P0 工单', exact: true }).waitFor();
+      for (const priority of ['P0', 'P1', 'P2', 'P3']) assert(await page.getByRole('button', { name: '注入 ' + priority + ' 工单', exact: true }).isEnabled(), 'Direct injection button ' + priority);
+      const before = await get('/injections');
+      await page.getByRole('button', { name: '注入 P0 工单', exact: true }).click();
+      await page.getByRole('status').filter({ hasText: '已注入 P0' }).waitFor();
+      const current = await get('/injections');
+      const item = current.items.find(item => !before.items.some(old => old.id === item.id));
+      assert(item && current.items.length === before.items.length + 1, 'One incident created without an Authorization header');
+      assert(item.incident.primary_operator_id === 'alice' && item.tasks.length === 1, 'P0 immediately assigned with one analysis task');
+      assert(item.injection.actor === identity.actor, 'Mutation is attributed to the server workspace identity');
+      const data = await get('/injections/' + item.id);
+      assert(data.logs.length === 13 && data.spans.length === 3 && data.changes.length === 1, 'Complete injected data');
+      await page.evaluate(value => sessionStorage.setItem('ops.direct.case', JSON.stringify(value)), item);
+      await page.locator('[data-injection-id="' + item.id + '"]').getByRole('button', { name: '查看注入日志', exact: true }).click();
+      const logs = page.getByRole('dialog', { name: '本次注入的日志与链路', exact: true });
+      await logs.getByRole('heading', { name: '完整日志（13 条记录）', exact: true }).waitFor();
+      await logs.getByRole('button', { name: '关闭日志', exact: true }).click();
+      await page.reload();
+      await page.getByRole('button', { name: '注入 P0 工单', exact: true }).waitFor();
+      assert((await get('/injections')).items.length === current.items.length, 'Reload never reinjects');
+      await page.screenshot({ path: 'output/playwright/ops-direct/02-direct-injection.png' });
+      await page.route('**/api/ops/me', route => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'OPS_WEB_UNAVAILABLE' } }) }));
+      await page.reload();
+      await page.getByRole('button', { name: '重新加载工作台', exact: true }).waitFor();
+      assert(await page.locator('input[type=password]').count() === 0, 'Failure state has no credential form');
+      await page.unroute('**/api/ops/me');
+      await page.getByRole('button', { name: '重新加载工作台', exact: true }).click();
+      await page.getByRole('button', { name: '注入 P0 工单', exact: true }).waitFor();
+      await page.setViewportSize({ width: 375, height: 812 });
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Mobile direct-access page does not overflow');
+      await page.screenshot({ path: 'output/playwright/ops-direct/03-mobile.png' });
+      await page.setViewportSize({ width: 1440, height: 1050 });
+      checks.push('fresh browser direct list', 'legacy credential cleanup', 'four enabled injection buttons', 'real P0 injection and dispatch', 'complete source logs', 'reload does not duplicate', 'workspace error and retry', 'mobile layout');
+      assert(requests.every(request => request.authorization === undefined), 'No browser request carries a credential');
+      return { phase, checks, requests: requests.length, authorizedBrowserRequests: 0, injection_id: item.id, incident_id: item.incident.id, task_id: item.tasks[0].id };
+    }
+    assert(phase === 'report', 'Unknown acceptance phase');
+    const item = await page.evaluate(() => JSON.parse(sessionStorage.getItem('ops.direct.case')));
+    assert(item, 'Run direct phase first');
+    const task = await get('/ai-tasks/' + item.tasks[0].id);
+    assert(task.status === 'succeeded', 'Real model task must finish first: ' + task.status);
+    const report = await get('/reports/' + task.result_id);
+    assert(report.evidence.length > 0 && report.evidence.every(line => line.body.record_id.startsWith(item.id + ':')), 'Real report cites this injection only');
+    await page.goto(base + '/?check=report#/ops/' + item.incident.id);
+    await page.getByRole('region', { name: 'AI 分析报告', exact: true }).waitFor();
+    await page.locator('.ops-evidence-link').first().click();
+    const evidence = page.getByRole('dialog', { name: '日志证据', exact: true });
+    await evidence.locator('.ops-log-highlight').waitFor();
+    await evidence.getByRole('button', { name: '关闭证据', exact: true }).click();
+    await page.getByRole('button', { name: '接纳分析', exact: true }).click();
+    const review = page.getByRole('dialog', { name: '接纳 AI 分析', exact: true });
+    await review.getByRole('textbox', { name: '补充说明（可选）', exact: true }).fill('本机合成演练：验证无需浏览器令牌即可审阅报告。');
+    await review.getByRole('button', { name: '确认接纳', exact: true }).click();
+    await page.getByRole('status').filter({ hasText: '已接纳分析并保存正式结论。' }).waitFor();
+    const incident = await get('/incidents/' + item.incident.id);
+    assert(incident.conclusions.length === 1 && incident.conclusions[0].author === identity.actor, 'Review persisted under the workspace identity');
+    assert(incident.tasks.length === 1, 'Review does not create another analysis');
+    assert((await get('/reports/' + task.result_id)).review_status === 'accepted', 'Real report accepted');
+    await page.screenshot({ path: 'output/playwright/ops-direct/04-reviewed.png' });
+    await nav.getByRole('link', { name: '工单注入', exact: true }).click();
+    await page.getByRole('button', { name: '注入 P0 工单', exact: true }).waitFor();
+    assert(requests.every(request => request.authorization === undefined), 'Report, evidence and review send no browser credential');
+    checks.push('real generated analysis', 'evidence inspection', 'review submission and attribution', 'no duplicate analysis');
+    return { phase, checks, authorizedBrowserRequests: 0, task_id: task.id, steps: task.step_count, tokens: task.token_count, evidence: report.evidence.length, conclusion_version: incident.conclusion_version };
+  } finally {
+    page.off('request', watch);
+    await page.unroute('**/api/ops/me');
+  }
+}
