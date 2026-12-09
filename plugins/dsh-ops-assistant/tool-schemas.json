@@ -1,0 +1,364 @@
+{
+  "get_incident": {
+    "description": "Read immutable task input, incident and current assignment state.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  "get_service_ownership": {
+    "description": "Read registered ownership of the incident service with basis references.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  "get_oncall": {
+    "description": "Read currently eligible on-call operators for a retrieved team.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "team_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "team_id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "search_responsibilities": {
+    "description": "Search team and operator responsibility descriptions by literal substring (not semantic search). Use a short keyword; return auditable basis_ids.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000
+        },
+        "query": {
+          "type": "string",
+          "maxLength": 500
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  "search_incident_cases": {
+    "description": "Search confirmed historical incidents available at this task's cutoff by literal substring. Use a short keyword; empty query lists cases.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000
+        },
+        "query": {
+          "type": "string",
+          "maxLength": 500
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  "get_trace": {
+    "description": "Read one observed trace across services, with span IDs and parent relationships.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000
+        },
+        "trace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "trace_id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "search_logs": {
+    "description": "Search bounded incident logs; returns immutable snapshots and actual evidence line IDs.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "level": {
+          "type": "string",
+          "enum": [
+            "DEBUG",
+            "INFO",
+            "WARN",
+            "ERROR",
+            "FATAL"
+          ]
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000
+        },
+        "service": {
+          "type": "string"
+        },
+        "trace_id": {
+          "type": "string"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  "read_log_context": {
+    "description": "Read before/after log RECORDS in the error's same service, instance and stream, including all levels and other traces.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "after": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 50
+        },
+        "before": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 50
+        },
+        "evidence_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "evidence_id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "read_evidence_snapshot": {
+    "description": "Page a previously captured immutable evidence snapshot from a 1-based line number (default 1). Search/context results already contain stable evidence IDs; rereading is only needed for missing pages or recovery.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "snapshot_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "snapshot_id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "get_recent_changes": {
+    "description": "Read deployment/change events in the incident time window and observed service scope.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000
+        },
+        "service": {
+          "type": "string"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  "get_operation_status": {
+    "description": "Read whether this task already submitted a durable result.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  "submit_analysis_report": {
+    "description": "Publish this task's immutable report once. Every hypothesis needs actual evidence_ids from this task.",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "outcome": {
+          "enum": [
+            "supported_hypotheses",
+            "insufficient_evidence"
+          ],
+          "type": "string"
+        },
+        "summary": {
+          "maxLength": 12000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "hypotheses": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "statement": {
+                "maxLength": 12000,
+                "minLength": 1,
+                "type": "string"
+              },
+              "evidence_ids": {
+                "items": {
+                  "maxLength": 120,
+                  "minLength": 1,
+                  "pattern": "^[a-zA-Z0-9_.:@/-]+$",
+                  "type": "string"
+                },
+                "maxItems": 30,
+                "minItems": 1,
+                "type": "array"
+              },
+              "explanation": {
+                "maxLength": 12000,
+                "minLength": 1,
+                "type": "string"
+              },
+              "alternatives": {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 20,
+                "type": "array"
+              }
+            },
+            "required": [
+              "statement",
+              "evidence_ids",
+              "explanation"
+            ],
+            "type": "object"
+          },
+          "maxItems": 10,
+          "type": "array"
+        },
+        "handling": {
+          "maxLength": 12000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "gaps": {
+          "items": {
+            "maxLength": 12000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 30,
+          "type": "array"
+        }
+      },
+      "required": [
+        "outcome",
+        "summary",
+        "handling"
+      ],
+      "type": "object"
+    }
+  },
+  "submit_routing_proposal": {
+    "description": "Publish a routing suggestion once; backend validates candidates and controls any assignment change.",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "decision": {
+          "enum": [
+            "recommend",
+            "abstain"
+          ],
+          "type": "string"
+        },
+        "team_id": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "minLength": 1,
+              "pattern": "^[a-zA-Z0-9_.:@/-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "operator_id": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "minLength": 1,
+              "pattern": "^[a-zA-Z0-9_.:@/-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "basis_ids": {
+          "items": {
+            "maxLength": 120,
+            "minLength": 1,
+            "pattern": "^[a-zA-Z0-9_.:@/-]+$",
+            "type": "string"
+          },
+          "maxItems": 30,
+          "type": "array"
+        },
+        "explanation": {
+          "maxLength": 12000,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "decision",
+        "explanation"
+      ],
+      "type": "object"
+    }
+  }
+}
